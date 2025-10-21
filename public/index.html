@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Word Guessing Chat Game</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🎮 Word Guessing Chat Game</h1>
+      <div class="game-info">
+        <span id="username-display"></span>
+        <span id="word-hint"></span>
+      </div>
+    </header>
+
+    <div class="chat-container">
+      <div id="chat-messages" class="chat-messages">
+      </div>
+    </div>
+
+    <div class="input-container">
+      <input 
+        type="text" 
+        id="message-input" 
+        placeholder="Type your guess or message..." 
+        autocomplete="off"
+        disabled
+      >
+      <button id="send-button" disabled>Send</button>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    let username = '';
+
+    window.addEventListener('load', () => {
+      while (!username || username.trim() === '') {
+        username = prompt('Enter your name to join the chat:');
+        if (username === null) {
+          username = 'Guest' + Math.floor(Math.random() * 1000);
+        }
+      }
+      
+      username = username.trim();
+      
+      document.getElementById('username-display').textContent = `Playing as: ${username}`;
+      
+      document.getElementById('message-input').disabled = false;
+      document.getElementById('send-button').disabled = false;
+      
+      socket.emit('new_user', username);
+      
+      document.getElementById('message-input').focus();
+    });
+
+    const messageInput = document.getElementById('message-input');
+    const sendButton = document.getElementById('send-button');
+    const chatMessages = document.getElementById('chat-messages');
+    const wordHint = document.getElementById('word-hint');
+
+    function sendMessage() {
+      const message = messageInput.value.trim();
+      
+      if (message) {
+        socket.emit('send_message', { message });
+        messageInput.value = '';
+        messageInput.focus();
+      }
+    }
+
+    sendButton.addEventListener('click', sendMessage);
+
+    messageInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') {
+        sendMessage();
+      }
+    });
+
+    function addMessage(data) {
+      const messageDiv = document.createElement('div');
+      messageDiv.className = `message ${data.type}`;
+      
+      if (data.type === 'system') {
+        messageDiv.innerHTML = `
+          <span class="timestamp">${data.timestamp}</span>
+          <span class="text">${data.message}</span>
+        `;
+      } else if (data.type === 'chat') {
+        const isOwnMessage = data.username === username;
+        messageDiv.classList.add(isOwnMessage ? 'own' : 'other');
+        messageDiv.innerHTML = `
+          <div class="message-header">
+            <span class="username">${data.username}</span>
+            <span class="timestamp">${data.timestamp}</span>
+          </div>
+          <div class="message-text">${data.message}</div>
+        `;
+      } else if (data.type === 'win') {
+        messageDiv.innerHTML = `
+          <span class="timestamp">${data.timestamp}</span>
+          <span class="text"><strong>${data.username}</strong> guessed: <strong>${data.message}</strong></span>
+        `;
+      }
+      
+      chatMessages.appendChild(messageDiv);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+
+ socket.on('chat_history', (data) => {
+  const underscores = '_ '.repeat(data.wordLength).trim();
+  wordHint.textContent = `Guess the Word: ${underscores}`;
+  
+  data.messages.forEach(msg => {
+    addMessage(msg);
+  });
+});
+
+
+    socket.on('user_joined', (data) => {
+      addMessage(data);
+    });
+
+    socket.on('new_message', (data) => {
+      addMessage(data);
+    });
+
+    socket.on('correct_guess', (data) => {
+      addMessage(data.message);
+      
+      const celebrationDiv = document.createElement('div');
+      celebrationDiv.className = 'message celebration';
+      celebrationDiv.innerHTML = `
+        <span class="text">🎉 ${data.winner} wins! The word was: <strong>${data.word}</strong> 🎉</span>
+      `;
+      chatMessages.appendChild(celebrationDiv);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    });
+
+    socket.on('game_reset', (data) => {
+      wordHint.textContent = `Guess the ${data.wordLength}-letter word!`;
+      addMessage(data.message);
+    });
+
+    socket.on('user_left', (data) => {
+      addMessage(data);
+    });
+
+    socket.on('connect_error', (error) => {
+      console.error('Connection error:', error);
+    });
+  </script>
+</body>
+</html>
